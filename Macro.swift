@@ -379,7 +379,7 @@ func postKey(_ code: UInt16, flags: UInt64) {
 
     private func trusted() -> Bool {
         let ok = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-        if !ok { status = L("시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용에서 Macro를 켜 주세요", "Turn on Macro in System Settings → Privacy & Security → Accessibility") }
+        if !ok { status = L("시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용에서 딸깍을 켜 주세요", "Turn on Macro in System Settings → Privacy & Security → Accessibility") }
         else { watchEsc() }
         return ok
     }
@@ -561,7 +561,7 @@ enum Page: String, CaseIterable, Identifiable {
     }
     var blurb: String {
         switch self {
-        case .keys: L("어디서든 키 하나로 앱·폴더·단축어를 열거나 Macro 기능을 켜고 끔.",
+        case .keys: L("어디서든 키 하나로 앱·폴더·단축어를 열거나 딸깍 기능을 켜고 끔.",
                       "Open apps, folders or Shortcuts, or toggle Macro features, with one key from anywhere.")
         case .click: L("정한 간격으로 마우스를 계속 누름. Esc를 누르면 멈춤.",
                        "Clicks the mouse repeatedly at a set interval. Press Esc to stop.")
@@ -617,7 +617,7 @@ struct AboutTab: View {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         Form {
             Section {
-                LabeledContent(L("앱", "App"), value: "Macro")
+                LabeledContent(L("앱", "App"), value: L("딸깍 (Macro)", "Macro"))
                 LabeledContent(L("버전", "Version"), value: v)
                 LabeledContent(L("만든 사람", "Made by"), value: "nadogaebal (rkd-xowns)")
             }
@@ -759,7 +759,7 @@ struct RecordTab: View {
 
 struct PermissionNote: View {
     var body: some View {
-        Text(L("처음 쓸 때 시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용에서 Macro를 켜야 함.",
+        Text(L("처음 쓸 때 시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용에서 딸깍을 켜야 함.",
                "First time: turn on Macro in System Settings → Privacy & Security → Accessibility."))
             .font(.caption).foregroundStyle(.secondary)
     }
@@ -914,13 +914,13 @@ struct RequestTab: View {
         m.addItem(MenuAction(L("로그인할 때 열기", "Open at login"), on: login) {
             if login { try? SMAppService.mainApp.unregister() } else { try? SMAppService.mainApp.register() }
         })
-        m.addItem(MenuAction(L("Macro 끝내기", "Quit Macro")) { NSApp.terminate(nil) })
+        m.addItem(MenuAction(L("딸깍 끝내기", "Quit Macro")) { NSApp.terminate(nil) })
     }
 
     func openSettings() {
         if win == nil {
             let w = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
-            w.title = "Macro"
+            w.title = L("딸깍", "Macro")
             w.contentView = NSHostingView(rootView: SettingsView(e: e))
             w.isReleasedWhenClosed = false
             w.center()
