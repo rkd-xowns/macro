@@ -774,5 +774,13 @@ MainActor.assumeIsolated {
     let delegate = AppDelegate()
     NSApplication.shared.delegate = delegate
     NSApplication.shared.setActivationPolicy(.accessory)
+    // 메뉴 막대 앱은 메인 메뉴가 없어 ⌘V·⌘C 등이 입력 칸에 안 감. 안 보이는 편집 메뉴로 단축키만 살림.
+    let edit = NSMenu(title: "Edit")
+    for (t, s, k) in [("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"), ("Copy", "copy:", "c"), ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a")] {
+        edit.addItem(withTitle: t, action: Selector(s), keyEquivalent: k)
+    }
+    let main = NSMenu(), item = NSMenuItem()
+    item.submenu = edit; main.addItem(item)
+    NSApplication.shared.mainMenu = main
     NSApplication.shared.run()
 }
