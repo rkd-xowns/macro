@@ -509,6 +509,9 @@ func postKey(_ code: UInt16, flags: UInt64) {
         log = []
         sending = true
         sendTask = Task {
+            // 기다리는 동안 App Nap이 타이머를 늦추지 않게 막음
+            let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "예약 요청")
+            defer { ProcessInfo.processInfo.endActivity(activity) }
             if let start {
                 log.append("\(start.formatted(date: .omitted, time: .standard))에 보내려고 기다리는 중")
                 try? await Task.sleep(for: .seconds(start.timeIntervalSinceNow))
