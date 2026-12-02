@@ -5,6 +5,10 @@ import AppKit
 import Carbon
 import ServiceManagement
 
+// 시스템 언어가 한국어면 한국어, 아니면 영어
+let isKorean = Locale.preferredLanguages.first?.hasPrefix("ko") ?? false
+func L(_ ko: String, _ en: String) -> String { isKorean ? ko : en }
+
 // MARK: 저장하는 것
 
 enum Kind: String, Codable, CaseIterable, Identifiable {
@@ -12,12 +16,12 @@ enum Kind: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .open: "앱·폴더 열기"
-        case .shortcut: "단축어 실행"
-        case .autoClick: "오토클릭 시작/멈춤"
-        case .record: "녹화 시작/끝"
-        case .play: "녹화 재생/멈춤"
-        case .request: "요청 보내기/멈춤"
+        case .open: L("앱·폴더 열기", "Open app/folder")
+        case .shortcut: L("단축어 실행", "Run Shortcut")
+        case .autoClick: L("오토클릭 시작/멈춤", "Auto click on/off")
+        case .record: L("녹화 시작/끝", "Record on/off")
+        case .play: L("녹화 재생/멈춤", "Play on/off")
+        case .request: L("요청 보내기/멈춤", "Send request on/off")
         }
     }
 }
@@ -64,7 +68,7 @@ let keyNames: [Int: String] = [
 ]
 
 func hotkeyText(_ i: Item) -> String {
-    guard i.keyCode != nil else { return "단축키 없음" }
+    guard i.keyCode != nil else { return L("단축키 없음", "None") }
     var s = ""
     if i.mods & UInt32(controlKey) != 0 { s += "⌃" }
     if i.mods & UInt32(optionKey) != 0 { s += "⌥" }
@@ -241,10 +245,10 @@ func send(_ r: URLRequest) async -> String {
         let text = String(decoding: d.prefix(300), as: UTF8.self).replacingOccurrences(of: "\n", with: " ")
         // 로그인이 풀리면 대개 401·403을 주거나 로그인 쪽으로 넘김(URLSession은 넘긴 곳까지 따라감)
         var note = ""
-        if [401, 403, 419, 440].contains(code) { note = " ⚠️ 로그인(쿠키)이 풀렸을 수 있음. 브라우저에서 다시 cURL 복사" }
-        else if let u = resp.url, u.path != r.url?.path { note = " ⚠️ \(u.host ?? "")\(u.path)로 넘겨짐(로그인 쪽이면 쿠키가 풀린 것)" }
+        if [401, 403, 419, 440].contains(code) { note = L(" ⚠️ 로그인(쿠키)이 풀렸을 수 있음. 브라우저에서 다시 cURL 복사", " ⚠️ Login (cookie) may have expired. Copy the cURL again") }
+        else if let u = resp.url, u.path != r.url?.path { note = L(" ⚠️ \(u.host ?? "")\(u.path)로 넘겨짐(로그인 쪽이면 쿠키가 풀린 것)", " ⚠️ Redirected to \(u.host ?? "")\(u.path) (if it's a login page, the cookie expired)") }
         return "\(code) · \(Int(Date().timeIntervalSince(t) * 1000))ms\(note) · \(text)"
-    } catch { return "실패: \(error.localizedDescription)" }
+    } catch { return L("실패: ", "Failed: ") + error.localizedDescription }
 }
 
 // MARK: 마우스·키 보내기 (손쉬운 사용 권한 필요)
@@ -309,7 +313,7 @@ func postKey(_ code: UInt16, flags: UInt64) {
 
     func registerAll() {
         let failed = registerHotKeys(s.items)
-        if failed > 0 { status = "단축키 \(failed)개는 다른 곳에서 쓰는 중이라 등록 못 함" }
+        if failed > 0 { status = L("단축키 \(failed)개는 다른 곳에서 쓰는 중이라 등록 못 함", "\(failed) shortcut(s) are used elsewhere and couldn't be set") }
     }
 
     func run(_ it: Item) {
@@ -322,7 +326,7 @@ func postKey(_ code: UInt16, flags: UInt64) {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/shortcuts")
             p.arguments = ["run", it.target]
-            do { try p.run() } catch { status = "단축어 실행 실패: \(error.localizedDescription)" }
+            do { try p.run() } catch { status = L("단축어 실행 실패: ", "Couldn't run Shortcut: ") + error.localizedDescription }
         case .autoClick: toggleClick()
         case .record: toggleRecord()
         case .play: togglePlay()
@@ -360,7 +364,7 @@ func postKey(_ code: UInt16, flags: UInt64) {
         if code == kVK_Delete || code == kVK_ForwardDelete {
             s.items[n].keyCode = nil; stopCapture(); return
         }
-        guard mods != 0 || fkey else { status = "⌘ ⌥ ⌃ ⇧ 중 하나와 같이 눌러 주세요 (F키는 혼자도 됨)"; return }
+        guard mods != 0 || fkey else { status = L("⌘ ⌥ ⌃ ⇧ 중 하나와 같이 눌러 주세요 (F키는 혼자도 됨)", "Press with ⌘ ⌥ ⌃ or ⇧ (F-keys work alone)"); return }
         s.items[n].keyCode = UInt32(code)
         s.items[n].mods = mods
         s.items[n].keyLabel = keyNames[code] ?? ev.charactersIgnoringModifiers?.uppercased() ?? "?"
@@ -375,7 +379,7 @@ func postKey(_ code: UInt16, flags: UInt64) {
 
     private func trusted() -> Bool {
         let ok = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-        if !ok { status = "시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용에서 Macro를 켜 주세요" }
+        if !ok { status = L("시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용에서 Macro를 켜 주세요", "Turn on Macro in System Settings → Privacy & Security → Accessibility") }
         else { watchEsc() }
         return ok
     }
@@ -396,11 +400,11 @@ func postKey(_ code: UInt16, flags: UInt64) {
 
     // delay: 설정 창 버튼으로 시작할 때 손을 옮길 시간(초)
     func toggleClick(delay: Double = 0) {
-        if clickTask != nil { clickTask?.cancel(); clickTask = nil; clicking = false; status = "오토클릭 멈춤"; return }
+        if clickTask != nil { clickTask?.cancel(); clickTask = nil; clicking = false; status = L("오토클릭 멈춤", "Auto click stopped"); return }
         guard trusted() else { return }
         let c = s.click
         clicking = true
-        status = delay > 0 ? "\(Int(delay))초 뒤 오토클릭 시작 (Esc로 멈춤)" : "오토클릭 중 (Esc로 멈춤)"
+        status = delay > 0 ? L("\(Int(delay))초 뒤 오토클릭 시작 (Esc로 멈춤)", "Auto click starts in \(Int(delay))s (Esc to stop)") : L("오토클릭 중 (Esc로 멈춤)", "Auto clicking (Esc to stop)")
         clickTask = Task {
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
             var n = 0
@@ -409,17 +413,17 @@ func postKey(_ code: UInt16, flags: UInt64) {
                 n += 1
                 try? await Task.sleep(for: .milliseconds(max(c.interval, 10)))
             }
-            if !Task.isCancelled { clickTask = nil; clicking = false; status = "오토클릭 끝: \(n)번" }
+            if !Task.isCancelled { clickTask = nil; clicking = false; status = L("오토클릭 끝: \(n)번", "Auto click done: \(n) clicks") }
         }
     }
 
     func pickFixedPoint() {
-        status = "3초 안에 누를 곳에 마우스를 올려 두세요"
+        status = L("3초 안에 누를 곳에 마우스를 올려 두세요", "Move the mouse to the spot within 3 seconds")
         Task {
             try? await Task.sleep(for: .seconds(3))
             let p = mouseNow()
             s.click.x = p.x; s.click.y = p.y; s.click.fixed = true
-            status = "위치 정함: \(Int(p.x)), \(Int(p.y))"
+            status = L("위치 정함: ", "Point set: ") + "\(Int(p.x)), \(Int(p.y))"
         }
     }
 
@@ -427,7 +431,7 @@ func postKey(_ code: UInt16, flags: UInt64) {
         if let m = recMon {
             NSEvent.removeMonitor(m); recMon = nil; recording = false
             s.steps = rec
-            status = "녹화 끝: 동작 \(s.steps.count)개"
+            status = L("녹화 끝: 동작 \(s.steps.count)개", "Recording done: \(s.steps.count) actions")
             return
         }
         guard trusted() else { return }
@@ -435,7 +439,7 @@ func postKey(_ code: UInt16, flags: UInt64) {
         rec = []
         lastStep = Date()
         recording = true
-        status = "녹화 중: 클릭·끌기·스크롤·키 입력을 기록함"
+        status = L("녹화 중: 클릭·끌기·스크롤·키 입력을 기록함", "Recording clicks, drags, scrolls and keys")
         let mask: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp,
                                            .leftMouseDragged, .rightMouseDragged, .scrollWheel, .keyDown]
         recMon = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] ev in
@@ -467,13 +471,13 @@ func postKey(_ code: UInt16, flags: UInt64) {
     }
 
     func togglePlay(delay: Double = 0) {
-        if playTask != nil { playTask?.cancel(); playTask = nil; playing = false; status = "재생 멈춤"; return }
-        guard !s.steps.isEmpty else { status = "녹화한 동작이 없음"; return }
+        if playTask != nil { playTask?.cancel(); playTask = nil; playing = false; status = L("재생 멈춤", "Playback stopped"); return }
+        guard !s.steps.isEmpty else { status = L("녹화한 동작이 없음", "Nothing recorded yet"); return }
         guard trusted() else { return }
         if recording { toggleRecord() }
         let steps = s.steps, times = s.playRepeat
         playing = true
-        status = "재생 중 (Esc로 멈춤)"
+        status = L("재생 중 (Esc로 멈춤)", "Playing (Esc to stop)")
         playTask = Task {
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
             var n = 0
@@ -494,21 +498,21 @@ func postKey(_ code: UInt16, flags: UInt64) {
                 n += 1
             }
             if let (st, up) = held { var u = st; (u.x, u.y) = (mouseNow().x, mouseNow().y); postMouse(u, up) }
-            if !Task.isCancelled { playTask = nil; playing = false; status = "재생 끝: \(n)번" }
+            if !Task.isCancelled { playTask = nil; playing = false; status = L("재생 끝: \(n)번", "Playback done: \(n) times") }
         }
     }
 
     func toggleSend() {
-        if sendTask != nil { sendTask?.cancel(); sendTask = nil; sending = false; log.append("멈춤"); return }
+        if sendTask != nil { sendTask?.cancel(); sendTask = nil; sending = false; log.append(L("멈춤", "Stopped")); return }
         guard let r = parseCurl(s.req.curl) else {
-            log = ["cURL을 읽지 못함. 개발자 도구 → 네트워크 → 요청 우클릭 → 'cURL로 복사'한 걸 붙여 넣어 주세요"]; return
+            log = [L("cURL을 읽지 못함. 개발자 도구 → 네트워크 → 요청 우클릭 → 'cURL로 복사'한 걸 붙여 넣어 주세요", "Couldn't read the cURL. Paste what you got from DevTools → Network → right-click → Copy as cURL")]; return
         }
         // 서버에 무리를 주지 않게 횟수·간격을 묶어 둠
         let count = min(max(s.req.count, 1), 100), gap = max(s.req.interval, 50)
         var start: Date?
         if !s.req.at.trimmingCharacters(in: .whitespaces).isEmpty {
-            guard let d = parseTime(s.req.at) else { log = ["시각은 20:00:00 또는 20:00:00.250 꼴로 적어 주세요"]; return }
-            guard d > Date() else { log = ["이미 지난 시각임"]; return }
+            guard let d = parseTime(s.req.at) else { log = [L("시각은 20:00:00 또는 20:00:00.250 꼴로 적어 주세요", "Use a time like 20:00:00 or 20:00:00.250")]; return }
+            guard d > Date() else { log = [L("이미 지난 시각임", "That time has already passed")]; return }
             start = d
         }
         log = []
@@ -518,13 +522,13 @@ func postKey(_ code: UInt16, flags: UInt64) {
             let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "예약 요청")
             defer { ProcessInfo.processInfo.endActivity(activity) }
             if let start {
-                log.append("\(start.formatted(date: .omitted, time: .standard))에 보내려고 기다리는 중")
+                log.append(L("\(start.formatted(date: .omitted, time: .standard))에 보내려고 기다리는 중", "Waiting to send at \(start.formatted(date: .omitted, time: .standard))"))
                 try? await Task.sleep(for: .seconds(start.timeIntervalSinceNow))
             }
             for n in 1...count {
                 if Task.isCancelled { return }
                 let at = Date().formatted(.dateTime.hour().minute().second().secondFraction(.fractional(3)))
-                Task { let res = await send(r); log.append("\(n)번 [\(at)] \(res)") }
+                Task { let res = await send(r); log.append("#\(n) [\(at)] \(res)") }
                 if n < count { try? await Task.sleep(for: .milliseconds(gap)) }
             }
             if !Task.isCancelled { sendTask = nil; sending = false }
@@ -534,54 +538,134 @@ func postKey(_ code: UInt16, flags: UInt64) {
 
 // MARK: 설정 창
 
+enum Page: String, CaseIterable, Identifiable {
+    case keys, click, record, request
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .keys: L("단축키", "Shortcuts")
+        case .click: L("오토클릭", "Auto Click")
+        case .record: L("녹화·재생", "Record & Play")
+        case .request: L("요청 보내기", "Send Request")
+        }
+    }
+    var icon: String {
+        switch self {
+        case .keys: "command"
+        case .click: "cursorarrow.click.2"
+        case .record: "record.circle"
+        case .request: "paperplane"
+        }
+    }
+    var blurb: String {
+        switch self {
+        case .keys: L("어디서든 키 하나로 앱·폴더·단축어를 열거나 Macro 기능을 켜고 끔.",
+                      "Open apps, folders or Shortcuts, or toggle Macro features, with one key from anywhere.")
+        case .click: L("정한 간격으로 마우스를 계속 누름. Esc를 누르면 멈춤.",
+                       "Clicks the mouse repeatedly at a set interval. Press Esc to stop.")
+        case .record: L("클릭·끌기·스크롤·키 입력을 기록했다가 그대로 다시 함. Esc를 누르면 멈춤.",
+                        "Records clicks, drags, scrolls and keys, then plays them back. Press Esc to stop.")
+        case .request: L("웹사이트 버튼이 보내는 요청을 정한 시각에 그대로 보냄.",
+                         "Sends the same request a website button sends, at the time you choose.")
+        }
+    }
+}
+
 struct SettingsView: View {
     @ObservedObject var e: Engine
+    @State var page: Page? = .keys
     var body: some View {
-        VStack(spacing: 8) {
-            TabView {
-                HotkeysTab(e: e).tabItem { Text("단축키") }
-                MouseTab(e: e).tabItem { Text("오토마우스") }
-                RequestTab(e: e).tabItem { Text("요청 보내기") }
+        HStack(spacing: 0) {
+            List(Page.allCases, selection: $page) { p in
+                Label(p.title, systemImage: p.icon).padding(.vertical, 3).tag(p)
             }
-            Text(e.status.isEmpty ? " " : e.status).font(.callout).foregroundStyle(.secondary)
+            .listStyle(.sidebar).frame(width: 180)
+            Divider()
+            let p = page ?? .keys
+            VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(p.title).font(.title2.bold())
+                    Text(p.blurb).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding([.horizontal, .top], 20)
+                Group {
+                    switch p {
+                    case .keys: HotkeysTab(e: e)
+                    case .click: MouseTab(e: e)
+                    case .record: RecordTab(e: e)
+                    case .request: RequestTab(e: e)
+                    }
+                }
+                .formStyle(.grouped)
+                Text(e.status.isEmpty ? " " : e.status).font(.callout).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20).padding(.bottom, 26)
+            }
         }
-        .padding()
-        .frame(width: 640, height: 500)
+        .overlay(alignment: .bottomTrailing) { Watermark() }
+        .frame(width: 760, height: 640)
+    }
+}
+
+struct Watermark: View {
+    var body: some View {
+        Text("rkd-xowns").font(.caption2).foregroundStyle(.tertiary)
+            .padding(.trailing, 12).padding(.bottom, 8).allowsHitTesting(false)
+    }
+}
+
+// 큰 시작·멈춤 버튼
+struct RunButton: View {
+    let on: Bool, start: String, stop: String
+    var disabled = false
+    let act: () -> Void
+    var body: some View {
+        Button(action: act) {
+            Label(on ? stop : start, systemImage: on ? "stop.fill" : "play.fill").frame(maxWidth: .infinity)
+        }
+        .controlSize(.large).buttonStyle(.borderedProminent).tint(on ? .red : .accentColor)
+        .disabled(disabled)
     }
 }
 
 struct HotkeysTab: View {
     @ObservedObject var e: Engine
     var body: some View {
-        VStack(alignment: .leading) {
-            List {
+        Form {
+            Section {
                 ForEach($e.s.items) { $it in
-                    HStack {
+                    HStack(spacing: 10) {
                         Picker("", selection: $it.kind) { ForEach(Kind.allCases) { Text($0.label).tag($0) } }
-                            .labelsHidden().frame(width: 170)
+                            .labelsHidden().fixedSize()
                         switch it.kind {
                         case .open:
-                            Text(it.target.isEmpty ? "고르지 않음" : FileManager.default.displayName(atPath: it.target))
-                                .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                            Button("고르기…") { if let p = choosePath() { it.target = p } }
+                            Button(it.target.isEmpty ? L("앱·폴더 고르기…", "Choose app or folder…")
+                                   : FileManager.default.displayName(atPath: it.target)) {
+                                if let p = choosePath() { it.target = p }
+                            }
+                            .lineLimit(1)
                         case .shortcut:
                             Picker("", selection: $it.target) {
-                                Text("단축어 고르기").tag("")
+                                Text(L("단축어 고르기", "Choose a shortcut")).tag("")
                                 ForEach(e.shortcuts, id: \.self) { Text($0).tag($0) }
                             }.labelsHidden()
-                        default: Spacer()
+                        default: EmptyView()
                         }
-                        Button(e.capturing == it.id ? "키를 누르세요…" : hotkeyText(it)) { e.captureKey(for: it.id) }
-                            .frame(width: 130)
-                        Button { e.s.items.removeAll { $0.id == it.id } } label: { Image(systemName: "minus.circle") }
-                            .buttonStyle(.borderless)
+                        Spacer()
+                        Button(e.capturing == it.id ? L("키를 누르세요…", "Press keys…") : hotkeyText(it)) { e.captureKey(for: it.id) }
+                            .font(.body.monospaced()).frame(minWidth: 110)
+                        Button { e.s.items.removeAll { $0.id == it.id } } label: { Image(systemName: "trash") }
+                            .buttonStyle(.borderless).foregroundStyle(.secondary)
+                            .help(L("지우기", "Remove"))
                     }
                 }
-            }
-            HStack {
-                Button("+ 추가") { e.s.items.append(Item()) }
-                Text("단축키 칸을 누르고 키를 누름 · Esc 취소 · Delete 지우기").font(.caption).foregroundStyle(.secondary)
+                Button { e.s.items.append(Item()) } label: { Label(L("단축키 추가", "Add shortcut"), systemImage: "plus") }
+                    .buttonStyle(.borderless)
+            } footer: {
+                Text(L("오른쪽 키 칸을 누르고 원하는 키를 누름. Esc는 취소, Delete는 지우기.",
+                       "Click a key box, then press the keys. Esc cancels, Delete clears."))
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
         .onAppear { e.loadShortcuts() }
@@ -599,33 +683,57 @@ struct MouseTab: View {
     @ObservedObject var e: Engine
     var body: some View {
         Form {
-            Section("오토클릭") {
-                TextField("간격(ms)", value: $e.s.click.interval, format: .number)
-                TextField("횟수 (0이면 멈출 때까지)", value: $e.s.click.count, format: .number)
-                Picker("버튼", selection: $e.s.click.right) { Text("왼쪽").tag(false); Text("오른쪽").tag(true) }
-                Picker("위치", selection: $e.s.click.fixed) { Text("지금 마우스 위치").tag(false); Text("정한 위치").tag(true) }
+            Section {
+                TextField(L("간격 (ms)", "Interval (ms)"), value: $e.s.click.interval, format: .number)
+                TextField(L("횟수 (0 = 멈출 때까지)", "Count (0 = until stopped)"), value: $e.s.click.count, format: .number)
+                Picker(L("버튼", "Button"), selection: $e.s.click.right) {
+                    Text(L("왼쪽", "Left")).tag(false); Text(L("오른쪽", "Right")).tag(true)
+                }.pickerStyle(.segmented)
+                Picker(L("위치", "Where"), selection: $e.s.click.fixed) {
+                    Text(L("마우스가 있는 곳", "Where the mouse is")).tag(false); Text(L("정한 곳", "Fixed point")).tag(true)
+                }.pickerStyle(.segmented)
                 if e.s.click.fixed {
-                    HStack {
-                        Text("x \(Int(e.s.click.x)), y \(Int(e.s.click.y))")
-                        Spacer()
-                        Button("3초 뒤 마우스 위치로 정하기") { e.pickFixedPoint() }
+                    LabeledContent(L("정한 곳", "Fixed point")) {
+                        HStack {
+                            Text("x \(Int(e.s.click.x)), y \(Int(e.s.click.y))").monospacedDigit()
+                            Button(L("3초 뒤 마우스 위치로", "Use mouse position in 3s")) { e.pickFixedPoint() }
+                        }
                     }
                 }
-                Button(e.clicking ? "멈추기" : "3초 뒤 시작") { e.toggleClick(delay: e.clicking ? 0 : 3) }
             }
-            Section("녹화 (클릭·끌기·스크롤·키 입력)") {
-                Text("녹화한 동작 \(e.s.steps.count)개").foregroundStyle(.secondary)
-                TextField("재생 횟수 (0이면 멈출 때까지)", value: $e.s.playRepeat, format: .number)
-                HStack {
-                    Button(e.recording ? "녹화 끝" : "녹화 시작") { e.toggleRecord() }
-                    Button(e.playing ? "재생 멈춤" : "3초 뒤 재생") { e.togglePlay(delay: e.playing ? 0 : 3) }
-                        .disabled(e.s.steps.isEmpty || e.recording)
+            Section {
+                RunButton(on: e.clicking, start: L("3초 뒤 시작", "Start in 3s"), stop: L("멈추기", "Stop")) {
+                    e.toggleClick(delay: e.clicking ? 0 : 3)
                 }
-            }
-            Text("오토클릭·재생 중에는 Esc로 멈춤. 처음 쓸 때 손쉬운 사용 권한을 켜야 함.")
-                .font(.caption).foregroundStyle(.secondary)
+            } footer: { PermissionNote() }
         }
-        .formStyle(.grouped)
+    }
+}
+
+struct RecordTab: View {
+    @ObservedObject var e: Engine
+    var body: some View {
+        Form {
+            Section {
+                LabeledContent(L("녹화한 동작", "Recorded actions"), value: "\(e.s.steps.count)")
+                TextField(L("재생 횟수 (0 = 멈출 때까지)", "Repeat (0 = until stopped)"), value: $e.s.playRepeat, format: .number)
+            }
+            Section {
+                HStack(spacing: 12) {
+                    RunButton(on: e.recording, start: L("녹화 시작", "Record"), stop: L("녹화 끝", "Stop recording")) { e.toggleRecord() }
+                    RunButton(on: e.playing, start: L("3초 뒤 재생", "Play in 3s"), stop: L("재생 멈춤", "Stop playing"),
+                              disabled: e.s.steps.isEmpty || e.recording) { e.togglePlay(delay: e.playing ? 0 : 3) }
+                }
+            } footer: { PermissionNote() }
+        }
+    }
+}
+
+struct PermissionNote: View {
+    var body: some View {
+        Text(L("처음 쓸 때 시스템 설정 → 개인정보 보호 및 보안 → 손쉬운 사용에서 Macro를 켜야 함.",
+               "First time: turn on Macro in System Settings → Privacy & Security → Accessibility."))
+            .font(.caption).foregroundStyle(.secondary)
     }
 }
 
@@ -653,10 +761,12 @@ struct TimeField: NSViewRepresentable {
 
 struct RequestTab: View {
     @ObservedObject var e: Engine
-    var summary: String {
-        guard let r = parseCurl(e.s.req.curl) else { return e.s.req.curl.isEmpty ? "" : "cURL을 읽지 못함" }
-        let cookie = r.value(forHTTPHeaderField: "Cookie") == nil ? "쿠키 없음(로그인이 필요한 곳이면 실패함)" : "로그인 쿠키 들어 있음"
-        return "\(r.httpMethod ?? "") \(r.url?.host ?? "")\(r.url?.path ?? "") · \(cookie)"
+    var summary: (String, Bool)? {
+        guard !e.s.req.curl.isEmpty else { return nil }
+        guard let r = parseCurl(e.s.req.curl) else { return (L("cURL을 읽지 못함", "Couldn't read this cURL"), false) }
+        let cookie = r.value(forHTTPHeaderField: "Cookie") != nil
+        return ("\(r.httpMethod ?? "") \(r.url?.host ?? "")\(r.url?.path ?? "") · "
+                + (cookie ? L("로그인 쿠키 있음", "Login cookie included") : L("쿠키 없음 (로그인이 필요하면 실패함)", "No cookie (fails if login is needed)")), cookie)
     }
     // 저장 형식은 그대로 "HH:mm:ss.SSS" 문자열(빈 값 = 바로 보냄). 화면만 시계 칸으로 보여 줌.
     var scheduled: Binding<Bool> {
@@ -676,42 +786,51 @@ struct RequestTab: View {
         e.s.req.at = String(format: "%02d:%02d:00.000", c.hour!, c.minute!)
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("웹사이트 버튼이 서버로 보내는 요청을 그대로 보냄. 브라우저 개발자 도구(⌥⌘I) → 네트워크에서 버튼을 누를 때 생긴 요청을 우클릭 → 'cURL로 복사'해서 붙여 넣기.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            TextEditor(text: $e.s.req.curl)
-                .font(.system(.caption, design: .monospaced))
-                .frame(height: 110)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(.separator))
-            HStack {
-                Toggle("시각 예약", isOn: scheduled)
-                if scheduled.wrappedValue {
-                    TimeField(date: time)
-                    Text(".")
-                    TextField("", value: ms, format: .number).frame(width: 44)
-                    Text("ms")
-                    Button("다음 정각 분") { setTime(next: 60) }
-                } else {
-                    Text("끄면 누르는 즉시 보냄").font(.caption).foregroundStyle(.secondary)
+        Form {
+            Section {
+                TextEditor(text: $e.s.req.curl)
+                    .font(.system(.caption, design: .monospaced))
+                    .frame(height: 90)
+                if let (text, ok) = summary {
+                    Label(text, systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .font(.caption).foregroundStyle(ok ? .green : .orange).lineLimit(1)
                 }
+            } header: {
+                Text(L("1. cURL 붙여 넣기", "1. Paste cURL"))
+            } footer: {
+                Text(L("브라우저에서 ⌥⌘I → 네트워크 → 버튼을 눌러 생긴 요청을 우클릭 → 'cURL로 복사'. 로그인한 브라우저에서 복사하면 쿠키도 들어옴. 쿠키는 시간이 지나면 풀리니 보내기 직전에 다시 복사하기.",
+                       "In your browser: ⌥⌘I → Network → click the button, right-click the new request → Copy as cURL. Copy from a logged-in browser to include cookies. Cookies expire, so copy again right before sending."))
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            HStack {
-                Text("횟수")
-                TextField("", value: $e.s.req.count, format: .number).frame(width: 50)
-                Text("간격(ms)")
-                TextField("", value: $e.s.req.interval, format: .number).frame(width: 60)
+            Section(L("2. 언제, 얼마나", "2. When and how many")) {
+                Toggle(L("시각 예약", "Schedule"), isOn: scheduled)
+                if scheduled.wrappedValue {
+                    LabeledContent(L("보낼 시각", "Send at")) {
+                        HStack(spacing: 4) {
+                            TimeField(date: time).fixedSize()
+                            Text(".")
+                            TextField("", value: ms, format: .number).frame(width: 44).labelsHidden()
+                            Text("ms").foregroundStyle(.secondary)
+                            Button(L("다음 정각 분", "Next minute")) { setTime(next: 60) }
+                        }
+                    }
+                }
+                TextField(L("횟수 (최대 100)", "Count (max 100)"), value: $e.s.req.count, format: .number)
+                TextField(L("간격 (ms, 최소 50)", "Interval (ms, min 50)"), value: $e.s.req.interval, format: .number)
             }
-            HStack {
-                Button(e.sending ? "멈추기" : "보내기") { e.toggleSend() }
-                Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Section {
+                RunButton(on: e.sending, start: scheduled.wrappedValue ? L("예약하기", "Schedule send") : L("지금 보내기", "Send now"),
+                          stop: L("멈추기", "Stop")) { e.toggleSend() }
+                if !e.log.isEmpty {
+                    ScrollView {
+                        Text(e.log.joined(separator: "\n")).font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(minHeight: 60, maxHeight: 120)
+                }
+            } footer: {
+                Text(L("시각은 내 맥 시계 기준.", "Time follows this Mac's clock.")).font(.caption).foregroundStyle(.secondary)
             }
-            Text("로그인한 브라우저에서 복사하면 쿠키도 같이 들어옴. 쿠키는 시간이 지나면 풀리니 정한 시각 직전에 다시 복사하기. 횟수는 100번, 간격은 50ms까지. 시각은 내 맥 시계 기준.")
-                .fixedSize(horizontal: false, vertical: true).font(.caption).foregroundStyle(.secondary)
-            ScrollView {
-                Text(e.log.joined(separator: "\n")).font(.system(.caption, design: .monospaced))
-                    .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(.separator))
         }
     }
 }
@@ -756,18 +875,18 @@ struct RequestTab: View {
 
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
-        m.addItem(MenuAction("설정 열기…") { [unowned self] in openSettings() })
+        m.addItem(MenuAction(L("설정 열기…", "Open Macro…")) { [unowned self] in openSettings() })
         m.addItem(.separator())
-        m.addItem(MenuAction(e.clicking ? "오토클릭 멈춤" : "오토클릭 시작") { [unowned self] in e.toggleClick() })
-        m.addItem(MenuAction(e.recording ? "녹화 끝" : "녹화 시작") { [unowned self] in e.toggleRecord() })
-        m.addItem(MenuAction(e.playing ? "재생 멈춤" : "녹화 재생") { [unowned self] in e.togglePlay() })
-        m.addItem(MenuAction(e.sending ? "요청 멈춤" : "요청 보내기") { [unowned self] in e.toggleSend() })
+        m.addItem(MenuAction(e.clicking ? L("오토클릭 멈춤", "Stop auto click") : L("오토클릭 시작", "Start auto click")) { [unowned self] in e.toggleClick() })
+        m.addItem(MenuAction(e.recording ? L("녹화 끝", "Stop recording") : L("녹화 시작", "Start recording")) { [unowned self] in e.toggleRecord() })
+        m.addItem(MenuAction(e.playing ? L("재생 멈춤", "Stop playing") : L("녹화 재생", "Play recording")) { [unowned self] in e.togglePlay() })
+        m.addItem(MenuAction(e.sending ? L("요청 멈춤", "Stop request") : L("요청 보내기", "Send request")) { [unowned self] in e.toggleSend() })
         m.addItem(.separator())
         let login = SMAppService.mainApp.status == .enabled
-        m.addItem(MenuAction("로그인할 때 열기", on: login) {
+        m.addItem(MenuAction(L("로그인할 때 열기", "Open at login"), on: login) {
             if login { try? SMAppService.mainApp.unregister() } else { try? SMAppService.mainApp.register() }
         })
-        m.addItem(MenuAction("Macro 끝내기") { NSApp.terminate(nil) })
+        m.addItem(MenuAction(L("Macro 끝내기", "Quit Macro")) { NSApp.terminate(nil) })
     }
 
     func openSettings() {
