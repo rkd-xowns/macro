@@ -31,8 +31,12 @@ struct Item: Codable, Identifiable, Equatable {
     var keyLabel = ""
 }
 
-// 녹화한 동작 하나: key가 있으면 키 입력, 없으면 (x, y) 클릭. delay는 앞 동작과의 간격(초)
-struct Step: Codable { var delay = 0.0, x = 0.0, y = 0.0, right = false, key: UInt16? = nil, flags: UInt64 = 0 }
+// 녹화한 동작 하나. key가 있으면 키 입력, type이 있으면 그 마우스 동작(누름·뗌·끌기·스크롤, CGEventType 값),
+// 둘 다 없으면 예전 녹화의 (x, y) 클릭. delay는 앞 동작과의 간격(초). 새 칸은 예전 저장값을 읽을 수 있게 옵셔널
+struct Step: Codable {
+    var delay = 0.0, x = 0.0, y = 0.0, right = false, key: UInt16? = nil, flags: UInt64 = 0
+    var type: UInt32? = nil, dx: Int32? = nil, dy: Int32? = nil
+}
 
 struct ClickConfig: Codable { var interval = 100, count = 0, right = false, fixed = false, x = 0.0, y = 0.0 }
 struct ReqConfig: Codable { var curl = "", at = "", count = 1, interval = 200 }
@@ -230,7 +234,11 @@ func send(_ r: URLRequest) async -> String {
         let (d, resp) = try await session.data(for: r)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         let text = String(decoding: d.prefix(300), as: UTF8.self).replacingOccurrences(of: "\n", with: " ")
-        return "\(code) · \(Int(Date().timeIntervalSince(t) * 1000))ms · \(text)"
+        // 로그인이 풀리면 대개 401·403을 주거나 로그인 쪽으로 넘김(URLSession은 넘긴 곳까지 따라감)
+        var note = ""
+        if [401, 403, 419, 440].contains(code) { note = " ⚠️ 로그인(쿠키)이 풀렸을 수 있음. 브라우저에서 다시 cURL 복사" }
+        else if let u = resp.url, u.path != r.url?.path { note = " ⚠️ \(u.host ?? "")\(u.path)로 넘겨짐(로그인 쪽이면 쿠키가 풀린 것)" }
+        return "\(code) · \(Int(Date().timeIntervalSince(t) * 1000))ms\(note) · \(text)"
     } catch { return "실패: \(error.localizedDescription)" }
 }
 
@@ -242,6 +250,17 @@ func postClick(_ p: CGPoint, right: Bool) {
     let b: CGMouseButton = right ? .right : .left
     for t: CGEventType in right ? [.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp] {
         CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: b)?.post(tap: .cghidEventTap)
+    }
+}
+
+func postMouse(_ st: Step, _ t: CGEventType) {
+    let p = CGPoint(x: st.x, y: st.y)
+    if t == .scrollWheel {
+        // 스크롤은 마우스 아래 창으로 가므로 먼저 그 자리로 옮김
+        if mouseNow() != p { CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)?.post(tap: .cghidEventTap) }
+        CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: st.dy ?? 0, wheel2: st.dx ?? 0, wheel3: 0)?.post(tap: .cghidEventTap)
+    } else {
+        CGEvent(mouseEventSource: nil, mouseType: t, mouseCursorPosition: p, mouseButton: st.right ? .right : .left)?.post(tap: .cghidEventTap)
     }
 }
 
@@ -275,6 +294,7 @@ func postKey(_ code: UInt16, flags: UInt64) {
     private var clickTask, playTask, sendTask: Task<Void, Never>?
     private var recMon, keyMon, escMon: Any?
     private var lastStep = Date()
+    private var rec: [Step] = []   // 녹화 중엔 여기 모았다가 끝날 때 저장(끌기는 동작이 많아 매번 저장하면 느림)
 
     init() {
         s = UserDefaults.standard.data(forKey: "saved").flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } ?? Saved()
@@ -401,34 +421,44 @@ func postKey(_ code: UInt16, flags: UInt64) {
     func toggleRecord() {
         if let m = recMon {
             NSEvent.removeMonitor(m); recMon = nil; recording = false
+            s.steps = rec
             status = "녹화 끝: 동작 \(s.steps.count)개"
             return
         }
         guard trusted() else { return }
         if playing { togglePlay() }
-        s.steps = []
+        rec = []
         lastStep = Date()
         recording = true
-        status = "녹화 중: 클릭과 키 입력을 기록함"
-        recMon = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) { [weak self] ev in
+        status = "녹화 중: 클릭·끌기·스크롤·키 입력을 기록함"
+        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp,
+                                           .leftMouseDragged, .rightMouseDragged, .scrollWheel, .keyDown]
+        recMon = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] ev in
             MainActor.assumeIsolated { self?.capture(ev) }
         }
     }
 
     private func capture(_ ev: NSEvent) {
         if ev.type == .keyDown && (ev.isARepeat || ev.keyCode == UInt16(kVK_Escape)) { return }
-        let now = Date()
-        var st = Step(delay: now.timeIntervalSince(lastStep))
-        lastStep = now
+        guard let cg = ev.cgEvent else { return }
+        var st = Step()
         if ev.type == .keyDown {
             st.key = ev.keyCode
             let keep: CGEventFlags = [.maskCommand, .maskShift, .maskControl, .maskAlternate]
-            st.flags = (ev.cgEvent?.flags ?? []).intersection(keep).rawValue
+            st.flags = cg.flags.intersection(keep).rawValue
         } else {
-            let p = ev.cgEvent?.location ?? mouseNow()
-            st.x = p.x; st.y = p.y; st.right = ev.type == .rightMouseDown
+            st.x = cg.location.x; st.y = cg.location.y; st.type = cg.type.rawValue
+            st.right = [.rightMouseDown, .rightMouseUp, .rightMouseDragged].contains(ev.type)
+            if ev.type == .scrollWheel {
+                st.dy = Int32(cg.getIntegerValueField(.scrollWheelEventPointDeltaAxis1))
+                st.dx = Int32(cg.getIntegerValueField(.scrollWheelEventPointDeltaAxis2))
+                if st.dx == 0 && st.dy == 0 { return }
+            }
         }
-        s.steps.append(st)
+        let now = Date()
+        st.delay = now.timeIntervalSince(lastStep)
+        lastStep = now
+        rec.append(st)
     }
 
     func togglePlay(delay: Double = 0) {
@@ -442,14 +472,23 @@ func postKey(_ code: UInt16, flags: UInt64) {
         playTask = Task {
             if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
             var n = 0
+            var held: (Step, CGEventType)?   // 끌다가 멈추면 버튼이 눌린 채 남지 않게 뗌
             loop: while times == 0 || n < times {
                 for st in steps {
                     try? await Task.sleep(for: .seconds(max(st.delay, 0)))
                     if Task.isCancelled { break loop }
-                    if let k = st.key { postKey(k, flags: st.flags) } else { postClick(CGPoint(x: st.x, y: st.y), right: st.right) }
+                    if let k = st.key { postKey(k, flags: st.flags) }
+                    else if let t = st.type.flatMap(CGEventType.init(rawValue:)) {
+                        postMouse(st, t)
+                        if t == .leftMouseDown { held = (st, .leftMouseUp) }
+                        else if t == .rightMouseDown { held = (st, .rightMouseUp) }
+                        else if t == .leftMouseUp || t == .rightMouseUp { held = nil }
+                    }
+                    else { postClick(CGPoint(x: st.x, y: st.y), right: st.right) }
                 }
                 n += 1
             }
+            if let (st, up) = held { var u = st; (u.x, u.y) = (mouseNow().x, mouseNow().y); postMouse(u, up) }
             if !Task.isCancelled { playTask = nil; playing = false; status = "재생 끝: \(n)번" }
         }
     }
@@ -566,7 +605,7 @@ struct MouseTab: View {
                 }
                 Button(e.clicking ? "멈추기" : "3초 뒤 시작") { e.toggleClick(delay: e.clicking ? 0 : 3) }
             }
-            Section("녹화 (클릭과 키 입력만, 끌기·스크롤은 안 됨)") {
+            Section("녹화 (클릭·끌기·스크롤·키 입력)") {
                 Text("녹화한 동작 \(e.s.steps.count)개").foregroundStyle(.secondary)
                 TextField("재생 횟수 (0이면 멈출 때까지)", value: $e.s.playRepeat, format: .number)
                 HStack {
@@ -586,7 +625,8 @@ struct RequestTab: View {
     @ObservedObject var e: Engine
     var summary: String {
         guard let r = parseCurl(e.s.req.curl) else { return e.s.req.curl.isEmpty ? "" : "cURL을 읽지 못함" }
-        return "\(r.httpMethod ?? "") \(r.url?.host ?? "")\(r.url?.path ?? "")"
+        let cookie = r.value(forHTTPHeaderField: "Cookie") == nil ? "쿠키 없음(로그인이 필요한 곳이면 실패함)" : "로그인 쿠키 들어 있음"
+        return "\(r.httpMethod ?? "") \(r.url?.host ?? "")\(r.url?.path ?? "") · \(cookie)"
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -608,7 +648,8 @@ struct RequestTab: View {
                 Button(e.sending ? "멈추기" : "보내기") { e.toggleSend() }
                 Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
-            Text("횟수는 100번, 간격은 50ms까지. 시각은 내 맥 시계 기준.").font(.caption).foregroundStyle(.secondary)
+            Text("로그인한 브라우저에서 복사하면 쿠키도 같이 들어옴. 쿠키는 시간이 지나면 풀리니 정한 시각 직전에 다시 복사하기. 횟수는 100번, 간격은 50ms까지. 시각은 내 맥 시계 기준.")
+                .fixedSize(horizontal: false, vertical: true).font(.caption).foregroundStyle(.secondary)
             ScrollView {
                 Text(e.log.joined(separator: "\n")).font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
@@ -711,10 +752,17 @@ func selfTest() {
     precondition(c.hour == 20 && c.minute == 5 && c.second == 9 && abs(Double(c.nanosecond!) / 1e9 - 0.25) < 0.001)
     precondition(parseTime("25:00") == nil && parseTime("abc") == nil && parseTime("7:30") != nil)
     precondition(hotkeyText(Saved().items[0]) == "⌃⌥C")
+    precondition(parseCurl("curl 'https://ex.com' -H 'cookie: a=1'")!.value(forHTTPHeaderField: "Cookie") == "a=1")
+    // 예전 녹화(type 없음)도 읽히고, 새 칸은 저장했다 다시 읽어도 그대로
+    let old = try! JSONDecoder().decode(Step.self, from: Data(#"{"delay":1,"x":5,"y":6,"right":false,"flags":0}"#.utf8))
+    precondition(old.type == nil && old.x == 5)
+    let sc = Step(type: CGEventType.scrollWheel.rawValue, dx: -3, dy: 40)
+    let back = try! JSONDecoder().decode(Step.self, from: JSONEncoder().encode(sc))
+    precondition(back.type.flatMap(CGEventType.init(rawValue:)) == .scrollWheel && back.dy == 40 && back.dx == -3)
     // SELFTEST_URL을 주면 실제로 보내 봄
     if let u = ProcessInfo.processInfo.environment["SELFTEST_URL"] {
         let done = DispatchSemaphore(value: 0)
-        Task { print(await send(parseCurl("curl '\(u)' --data-raw 'k=v'")!)); done.signal() }
+        Task { print(await send(parseCurl("curl '\(u)' -b 'sid=abc' --data-raw 'k=v'")!)); done.signal() }
         done.wait()
     }
     print("selftest ok")
