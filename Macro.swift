@@ -226,6 +226,11 @@ func parseTime(_ s: String, now: Date = Date()) -> Date? {
     return d.addingTimeInterval(sec - floor(sec))
 }
 
+func timeString(_ d: Date, ms: Int) -> String {
+    let c = Calendar.current.dateComponents([.hour, .minute, .second], from: d)
+    return String(format: "%02d:%02d:%02d.%03d", c.hour!, c.minute!, c.second!, ms)
+}
+
 let session = URLSession(configuration: .ephemeral)
 
 func send(_ r: URLRequest) async -> String {
@@ -624,12 +629,51 @@ struct MouseTab: View {
     }
 }
 
+// SwiftUI DatePicker는 macOS에서 초를 못 보여 줘서 NSDatePicker를 씀
+struct TimeField: NSViewRepresentable {
+    @Binding var date: Date
+    func makeNSView(context: Context) -> NSDatePicker {
+        let p = NSDatePicker()
+        p.datePickerElements = .hourMinuteSecond
+        p.datePickerStyle = .textFieldAndStepper
+        p.target = context.coordinator; p.action = #selector(Coordinator.changed(_:))
+        return p
+    }
+    func updateNSView(_ p: NSDatePicker, context: Context) {
+        context.coordinator.date = $date
+        if p.dateValue != date { p.dateValue = date }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator(date: $date) }
+    final class Coordinator: NSObject {
+        var date: Binding<Date>
+        init(date: Binding<Date>) { self.date = date }
+        @objc func changed(_ p: NSDatePicker) { date.wrappedValue = p.dateValue }
+    }
+}
+
 struct RequestTab: View {
     @ObservedObject var e: Engine
     var summary: String {
         guard let r = parseCurl(e.s.req.curl) else { return e.s.req.curl.isEmpty ? "" : "cURL을 읽지 못함" }
         let cookie = r.value(forHTTPHeaderField: "Cookie") == nil ? "쿠키 없음(로그인이 필요한 곳이면 실패함)" : "로그인 쿠키 들어 있음"
         return "\(r.httpMethod ?? "") \(r.url?.host ?? "")\(r.url?.path ?? "") · \(cookie)"
+    }
+    // 저장 형식은 그대로 "HH:mm:ss.SSS" 문자열(빈 값 = 바로 보냄). 화면만 시계 칸으로 보여 줌.
+    var scheduled: Binding<Bool> {
+        Binding(get: { !e.s.req.at.isEmpty }, set: { $0 ? setTime(next: 60) : (e.s.req.at = "") })
+    }
+    var time: Binding<Date> {
+        Binding(get: { parseTime(e.s.req.at) ?? Date() }, set: { e.s.req.at = timeString($0, ms: ms.wrappedValue) })
+    }
+    var ms: Binding<Int> {
+        Binding(get: { parseTime(e.s.req.at).map { Int(($0.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 1000).rounded()) % 1000 } ?? 0 },
+                set: { e.s.req.at = timeString(time.wrappedValue, ms: min(max($0, 0), 999)) })
+    }
+    // 지금부터 sec초 뒤의 정각 분(초·ms는 0)
+    func setTime(next sec: Double) {
+        let d = Date().addingTimeInterval(sec)
+        let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+        e.s.req.at = String(format: "%02d:%02d:00.000", c.hour!, c.minute!)
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -640,8 +684,18 @@ struct RequestTab: View {
                 .frame(height: 110)
                 .overlay(RoundedRectangle(cornerRadius: 4).stroke(.separator))
             HStack {
-                Text("시각")
-                TextField("비우면 바로 (예: 20:00:00.000)", text: $e.s.req.at).frame(width: 190)
+                Toggle("시각 예약", isOn: scheduled)
+                if scheduled.wrappedValue {
+                    TimeField(date: time)
+                    Text(".")
+                    TextField("", value: ms, format: .number).frame(width: 44)
+                    Text("ms")
+                    Button("다음 정각 분") { setTime(next: 60) }
+                } else {
+                    Text("끄면 누르는 즉시 보냄").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            HStack {
                 Text("횟수")
                 TextField("", value: $e.s.req.count, format: .number).frame(width: 50)
                 Text("간격(ms)")
@@ -753,6 +807,7 @@ func selfTest() {
     precondition(parseCurl("ls -la") == nil && parseCurl("curl file:///etc/passwd") == nil)
     let t = parseTime("20:05:09.250")!, c = Calendar.current.dateComponents([.hour, .minute, .second, .nanosecond], from: t)
     precondition(c.hour == 20 && c.minute == 5 && c.second == 9 && abs(Double(c.nanosecond!) / 1e9 - 0.25) < 0.001)
+    precondition(timeString(parseTime("09:05:07.000")!, ms: 42) == "09:05:07.042")
     precondition(parseTime("25:00") == nil && parseTime("abc") == nil && parseTime("7:30") != nil)
     precondition(hotkeyText(Saved().items[0]) == "⌃⌥C")
     precondition(parseCurl("curl 'https://ex.com' -H 'cookie: a=1'")!.value(forHTTPHeaderField: "Cookie") == "a=1")
