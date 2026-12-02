@@ -539,7 +539,7 @@ func postKey(_ code: UInt16, flags: UInt64) {
 // MARK: 설정 창
 
 enum Page: String, CaseIterable, Identifiable {
-    case keys, click, record, request
+    case keys, click, record, request, about
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -547,6 +547,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .click: L("오토클릭", "Auto Click")
         case .record: L("녹화·재생", "Record & Play")
         case .request: L("요청 보내기", "Send Request")
+        case .about: L("정보·문의", "About & Contact")
         }
     }
     var icon: String {
@@ -555,6 +556,7 @@ enum Page: String, CaseIterable, Identifiable {
         case .click: "cursorarrow.click.2"
         case .record: "record.circle"
         case .request: "paperplane"
+        case .about: "info.circle"
         }
     }
     var blurb: String {
@@ -565,6 +567,7 @@ enum Page: String, CaseIterable, Identifiable {
                        "Clicks the mouse repeatedly at a set interval. Press Esc to stop.")
         case .record: L("클릭·끌기·스크롤·키 입력을 기록했다가 그대로 다시 함. Esc를 누르면 멈춤.",
                         "Records clicks, drags, scrolls and keys, then plays them back. Press Esc to stop.")
+        case .about: L("버전, 문의, 만든 사람.", "Version, contact, credits.")
         case .request: L("웹사이트 버튼이 보내는 요청을 정한 시각에 그대로 보냄.",
                          "Sends the same request a website button sends, at the time you choose.")
         }
@@ -595,6 +598,7 @@ struct SettingsView: View {
                     case .click: MouseTab(e: e)
                     case .record: RecordTab(e: e)
                     case .request: RequestTab(e: e)
+                    case .about: AboutTab()
                     }
                 }
                 .formStyle(.grouped)
@@ -605,6 +609,30 @@ struct SettingsView: View {
         }
         .overlay(alignment: .bottomTrailing) { Watermark() }
         .frame(width: 760, height: 640)
+    }
+}
+
+struct AboutTab: View {
+    var body: some View {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        Form {
+            Section {
+                LabeledContent(L("앱", "App"), value: "Macro")
+                LabeledContent(L("버전", "Version"), value: v)
+                LabeledContent(L("만든 사람", "Made by"), value: "nadogaebal (rkd-xowns)")
+            }
+            Section(L("문의·버그 제보", "Contact & bug reports")) {
+                Link("support@nadogaebal.com", destination: URL(string: "mailto:support@nadogaebal.com?subject=Macro%20\(v)")!)
+                Link("nadogaebal.com", destination: URL(string: "https://nadogaebal.com")!)
+            }
+            Section(L("크레딧", "Credits")) {
+                Text(L("Swift와 SwiftUI로 만듦. 메뉴 아이콘은 SF Symbols. 외부 라이브러리는 쓰지 않음.",
+                       "Built with Swift and SwiftUI. Menu icons are SF Symbols. No third-party libraries."))
+                    .foregroundStyle(.secondary)
+                Text("Copyright © 2026 nadogaebal. All rights reserved.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 
