@@ -27,3 +27,6 @@
 Copyright (c) 2026 nadogaebal. All rights reserved. 자세한 건 [LICENSE](LICENSE).
 
 문의: support@nadogaebal.com
+
+## 시험장
+`python3 testsite/server.py` → http://127.0.0.1:8780 에서 클릭·더블클릭·끌기(그리기, 상자 옮기기)·스크롤·키 입력과, 로그인 쿠키가 있어야 받아 주는 선착순 신청(요청 보내기 시험)을 해 볼 수 있습니다. 내 맥 안에서만 돕니다.

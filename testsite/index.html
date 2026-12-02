@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Macro 시험장</title>
+<style>
+  body { font: 14px -apple-system, sans-serif; margin: 0; display: grid; grid-template-columns: 1fr 300px; height: 100vh; }
+  main { overflow: auto; padding: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-content: start; }
+  section { border: 1px solid #ccc; border-radius: 10px; padding: 12px; }
+  h2 { font-size: 15px; margin: 0 0 8px; }
+  .wide { grid-column: span 2; }
+  #clickBtn { width: 100%; height: 90px; font-size: 20px; border-radius: 10px; border: 0; background: #2d6cdf; color: #fff; }
+  #clickBtn:active { background: #1d4fae; }
+  #board { width: 100%; height: 200px; background: #f6f6f6; border-radius: 8px; touch-action: none; }
+  #arena { position: relative; height: 140px; background: #f6f6f6; border-radius: 8px; margin-top: 8px; }
+  #box { position: absolute; left: 10px; top: 45px; width: 50px; height: 50px; background: #e8833a; border-radius: 8px; cursor: grab; }
+  #goal { position: absolute; right: 10px; top: 35px; width: 70px; height: 70px; border: 3px dashed #3a3; border-radius: 10px; }
+  #scroller { height: 200px; overflow: auto; background: #f6f6f6; border-radius: 8px; }
+  #scroller div { width: 1600px; height: 32px; line-height: 32px; padding-left: 8px; border-bottom: 1px solid #ddd; }
+  textarea { width: 100%; height: 70px; box-sizing: border-box; }
+  .num { font: 600 22px ui-monospace, monospace; }
+  .muted { color: #777; font-size: 12px; }
+  button { font-size: 14px; padding: 6px 12px; }
+  #applyBtn { font-size: 18px; padding: 10px 24px; }
+  aside { border-left: 1px solid #ccc; padding: 12px; overflow: auto; font: 12px ui-monospace, monospace; }
+  table { border-collapse: collapse; width: 100%; } td, th { border-bottom: 1px solid #eee; padding: 3px 6px; text-align: left; }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <h2>1. 클릭</h2>
+    <button id="clickBtn">눌러 보기</button>
+    <p>클릭 <span class="num" id="clicks">0</span> · 더블클릭 <span class="num" id="dbl">0</span> · 초당 <span class="num" id="cps">0</span> · 오른쪽 <span class="num" id="rclick">0</span></p>
+    <button onclick="resetClicks()">0으로</button>
+  </section>
+
+  <section>
+    <h2>2. 키 입력</h2>
+    <textarea id="keys" placeholder="여기를 누르고 타자 치기 (⌘·⇧ 조합도 기록됨)"></textarea>
+    <p class="muted" id="lastKey">마지막 키: -</p>
+  </section>
+
+  <section>
+    <h2>3. 끌기 — 그리기</h2>
+    <canvas id="board"></canvas>
+    <p>끌기 <span class="num" id="strokes">0</span>번 · 점 <span class="num" id="points">0</span>개 <button onclick="clearBoard()">지우기</button></p>
+    <p class="muted">녹화 → 그리기 → 지우기 → 재생하면 같은 그림이 다시 그려져야 함</p>
+  </section>
+
+  <section>
+    <h2>3-2. 끌기 — 상자 옮기기</h2>
+    <div id="arena"><div id="goal"></div><div id="box"></div></div>
+    <p id="dropMsg">주황 상자를 초록 칸에 끌어다 놓기 <button onclick="resetBox()">처음 자리로</button></p>
+  </section>
+
+  <section class="wide">
+    <h2>4. 스크롤 (위아래·옆으로)</h2>
+    <div id="scroller"></div>
+    <p>세로 <span class="num" id="sy">0</span>px · 가로 <span class="num" id="sx">0</span>px <button onclick="scroller.scrollTo(0,0)">맨 위로</button></p>
+  </section>
+
+  <section class="wide">
+    <h2>5. 광클 연습 (선착순 신청)</h2>
+    <p>
+      <span id="loginState">-</span>
+      <button onclick="post('/api/login')">로그인</button>
+      <button onclick="post('/api/logout')">로그아웃</button>
+    </p>
+    <p>
+      열리는 시각 <input id="openAt" placeholder="20:00:00" size="10">
+      <button onclick="setOpen()">정하기(기록 지움)</button>
+      <button onclick="setOpenIn(10)">10초 뒤로</button>
+      <span class="num" id="countdown"></span>
+    </p>
+    <p><button id="applyBtn" onclick="apply()">신청하기</button> <span id="applyMsg"></span></p>
+    <table><thead><tr><th>순서</th><th>서버가 받은 시각</th><th>열린 뒤</th></tr></thead><tbody id="rows"></tbody></table>
+    <p class="muted">
+      요청 보내기 시험: 로그인 → 개발자 도구(⌥⌘I) → 네트워크 → "신청하기" 누름 → <b>apply</b> 우클릭 → cURL로 복사 → Macro에 붙여 넣기.<br>
+      로그아웃한 뒤 같은 cURL을 보내면 401(로그인 풀림)이 나와야 함. 열리기 전에 보내면 400.
+    </p>
+  </section>
+</main>
+
+<aside>
+  <b>방금 일어난 일</b> <button onclick="evlog.innerHTML=''">지우기</button>
+  <div id="evlog"></div>
+</aside>
+
+<script>
+const $ = id => document.getElementById(id);
+const evlog = $('evlog');
+function note(s) {
+  const t = new Date().toLocaleTimeString('ko-KR', { hour12: false }) + '.' + String(Date.now() % 1000).padStart(3, '0');
+  evlog.insertAdjacentHTML('afterbegin', `<div>${t} ${s}</div>`);
+  while (evlog.children.length > 300) evlog.lastChild.remove();
+}
+
+// 1. 클릭
+let clicks = 0, recent = [];
+$('clickBtn').onclick = () => { clicks++; recent.push(Date.now()); $('clicks').textContent = clicks; note('클릭'); };
+$('clickBtn').ondblclick = () => { $('dbl').textContent = +$('dbl').textContent + 1; note('더블클릭'); };
+$('clickBtn').oncontextmenu = e => { e.preventDefault(); $('rclick').textContent = +$('rclick').textContent + 1; note('오른쪽 클릭'); };
+setInterval(() => { const now = Date.now(); recent = recent.filter(t => now - t < 1000); $('cps').textContent = recent.length; }, 100);
+function resetClicks() { clicks = 0; ['clicks', 'dbl', 'rclick'].forEach(id => $(id).textContent = 0); }
+
+// 2. 키
+$('keys').onkeydown = e => {
+  const k = (e.metaKey ? '⌘' : '') + (e.ctrlKey ? '⌃' : '') + (e.altKey ? '⌥' : '') + (e.shiftKey ? '⇧' : '') + e.key;
+  $('lastKey').textContent = '마지막 키: ' + k; note('키 ' + k);
+};
+
+// 3. 그리기
+const board = $('board'), ctx = board.getContext('2d');
+board.width = board.clientWidth; board.height = board.clientHeight;
+let drawing = false, strokes = 0, points = 0;
+board.onpointerdown = e => { drawing = true; strokes++; ctx.beginPath(); ctx.moveTo(e.offsetX, e.offsetY); board.setPointerCapture(e.pointerId); $('strokes').textContent = strokes; note('그리기 시작'); };
+board.onpointermove = e => {
+  if (!drawing) return;
+  ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.strokeStyle = '#2d6cdf';
+  ctx.lineTo(e.offsetX, e.offsetY); ctx.stroke(); $('points').textContent = ++points;
+};
+board.onpointerup = () => { if (drawing) note(`그리기 끝 (점 ${points}개까지)`); drawing = false; };
+function clearBoard() { ctx.clearRect(0, 0, board.width, board.height); strokes = points = 0; $('strokes').textContent = $('points').textContent = 0; }
+
+// 3-2. 상자
+const box = $('box'), arena = $('arena'), goal = $('goal');
+let grab = null;
+box.onpointerdown = e => { grab = { dx: e.offsetX, dy: e.offsetY }; box.setPointerCapture(e.pointerId); note('상자 잡음'); };
+box.onpointermove = e => {
+  if (!grab) return;
+  const r = arena.getBoundingClientRect();
+  box.style.left = (e.clientX - r.left - grab.dx) + 'px'; box.style.top = (e.clientY - r.top - grab.dy) + 'px';
+};
+box.onpointerup = () => {
+  if (!grab) return; grab = null;
+  const b = box.getBoundingClientRect(), g = goal.getBoundingClientRect();
+  const cx = b.left + b.width / 2, cy = b.top + b.height / 2;
+  const ok = cx > g.left && cx < g.right && cy > g.top && cy < g.bottom;
+  $('dropMsg').firstChild.textContent = ok ? '✅ 칸에 들어감 ' : '❌ 칸 밖에 놓음 ';
+  note(ok ? '상자 놓음: 성공' : '상자 놓음: 칸 밖');
+};
+function resetBox() { box.style.left = '10px'; box.style.top = '45px'; $('dropMsg').firstChild.textContent = '주황 상자를 초록 칸에 끌어다 놓기 '; }
+
+// 4. 스크롤
+const scroller = $('scroller');
+scroller.innerHTML = Array.from({ length: 200 }, (_, i) => `<div>${i + 1}번 줄 ${'→ '.repeat(60)}</div>`).join('');
+let scrollNoteAt = 0;
+scroller.onscroll = () => {
+  $('sy').textContent = Math.round(scroller.scrollTop); $('sx').textContent = Math.round(scroller.scrollLeft);
+  if (Date.now() - scrollNoteAt > 300) { scrollNoteAt = Date.now(); note(`스크롤 세로 ${Math.round(scroller.scrollTop)} 가로 ${Math.round(scroller.scrollLeft)}`); }
+};
+
+// 5. 광클 연습
+let openAt = 0;
+async function post(path, body) {
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const j = await r.json(); note(`${path} → ${r.status} ${j.msg}`); refresh(); return [r.status, j];
+}
+async function apply() { const [s, j] = await post('/api/apply', { seat: 'A1' }); $('applyMsg').textContent = `${s} ${j.msg}`; }
+function setOpenIn(sec) { post('/api/open', { at: Date.now() / 1000 + sec }); }
+function setOpen() {
+  const [h, m, s = 0] = $('openAt').value.split(':').map(Number);
+  if (isNaN(h) || isNaN(m)) return alert('20:00:00 꼴로 적어 주세요');
+  const d = new Date(); d.setHours(h, m, 0, 0); post('/api/open', { at: d.getTime() / 1000 + s });
+}
+const fmt = t => new Date(t * 1000).toLocaleTimeString('ko-KR', { hour12: false }) + '.' + String(Math.round(t * 1000) % 1000).padStart(3, '0');
+async function refresh() {
+  const j = await (await fetch('/api/state')).json();
+  openAt = j.open;
+  $('loginState').textContent = j.login ? '🟢 로그인됨' : '⚪ 로그인 안 됨';
+  $('rows').innerHTML = j.log.map(x => `<tr><td>${x.rank}</td><td>${fmt(x.t)}</td><td>${x.late == null ? '-' : x.late + 'ms'}</td></tr>`).join('');
+}
+setInterval(() => {
+  const left = openAt - Date.now() / 1000;
+  $('countdown').textContent = openAt ? (left > 0 ? `${left.toFixed(1)}초 남음` : '열림') : '';
+}, 100);
+setInterval(refresh, 1000); refresh();
+</script>
+</body>
+</html>
